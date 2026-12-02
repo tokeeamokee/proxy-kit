@@ -60,36 +60,12 @@ function harvestSetCookie(setCookieHeaders) {
 }
 
 function rewriteResponseHeaders(proxyRes, req, res) {
-  const host = req.headers.host;
-  const proto = req.headers["x-forwarded-proto"] || "https";
-
   const sc = proxyRes.headers["set-cookie"];
   if (sc) {
     harvestSetCookie(sc);
     proxyRes.headers["set-cookie"] = sc.map((c) =>
-      c.replace(/;\s*Domain=[^;]+/gi, "").replace(/;\s*Secure/gi, "; Secure")
+      c.replace(/;\s*Domain=[^;]+/gi, "").replace(/\s*Secure/gi, "; Secure")
     );
-  }
-
-  const loc = proxyRes.headers["location"];
-  if (loc) {
-    let next = loc;
-    try {
-      const u = new URL(loc, `${proto}://${host}`);
-      if (/login\.microsoftonline\.com|login\.live\.com|account\.microsoft\.com/i.test(u.host)) {
-        next = u.pathname + u.search;
-      } else {
-        next = u.toString();
-      }
-    } catch (e) {
-      next = loc;
-    }
-
-    const incoming = req.originalUrl || req.url;
-    if (next === incoming) {
-      next = next + (next.includes("?") ? "&" : "?") + "_r=1";
-    }
-    proxyRes.headers["location"] = next;
   }
 
   delete proxyRes.headers["content-security-policy"];
@@ -108,8 +84,6 @@ const proxy = createProxyMiddleware({
     proxyReq: (proxyReq, req) => {
       proxyReq.setHeader("host", config.upstreamHost);
       proxyReq.setHeader("accept-encoding", "identity");
-      // proxyReq.setHeader("origin", `https://${config.upstreamHost}`);
-      // proxyReq.setHeader("referer", `https://${config.upstreamHost}/`);
       logLine({
         ts: new Date().toISOString(),
         event: "request",
