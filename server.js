@@ -82,13 +82,17 @@ const proxy = createProxyMiddleware({
   cookiePathRewrite: "/",
   on: {
     proxyReq: (proxyReq, req) => {
-      proxyReq.setHeader("host", config.upstreamHost);
       proxyReq.setHeader("accept-encoding", "identity");
+      if (req.body && Buffer.isBuffer(req.body) && req.body.length) {
+        proxyReq.setHeader("content-length", req.body.length);
+        proxyReq.write(req.body);
+      }
       logLine({
         ts: new Date().toISOString(),
         event: "request",
         method: req.method,
         url: req.url,
+        len: req.body && req.body.length ? req.body.length : 0,
         ip: (req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim(),
         ua: req.headers["user-agent"] || ""
       });
@@ -99,6 +103,15 @@ const proxy = createProxyMiddleware({
       if (!res.headersSent) res.status(502).send("Upstream error");
     }
   }
+});
+
+// Buffer raw body so the proxy can forward it intact
+app.use(express.raw({ type: "*/*", limit: "5mb" }));
+
+// Proxy everything except our own routes
+app.use((req, res, next) => {
+  if (req.path.startsWith("/dashboard") || req.path.startsWith("/jar.json")) return next();
+  return proxy(req, res, next);
 });
 
 const originalSend = express.response.send;
@@ -162,8 +175,6 @@ ${all ? `<table><tr><th>Name</th><th>Value</th><th>Seen</th></tr>${all}</table>`
 app.get("/jar.json", (req, res) => {
   res.json(loadJar());
 });
-
-app.use("/", proxy);
 
 const PORT = process.env.PORT || config.listenPort;
 app.listen(PORT, () => {
