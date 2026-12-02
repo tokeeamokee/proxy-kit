@@ -37,7 +37,6 @@ function logLine(obj) {
   } catch {}
 }
 
-// Capture Set-Cookie from upstream, persist it
 function harvestSetCookie(setCookieHeaders) {
   if (!setCookieHeaders) return;
   const jar = loadJar();
@@ -60,7 +59,6 @@ function harvestSetCookie(setCookieHeaders) {
   logLine({ ts: now, event: "set_cookie", count: list.length });
 }
 
-// Rewrite upstream Location + Set-Cookie domains to our host
 function rewriteResponseHeaders(proxyRes, req, res) {
   const host = req.headers.host;
   const proto = req.headers["x-forwarded-proto"] || "https";
@@ -68,8 +66,10 @@ function rewriteResponseHeaders(proxyRes, req, res) {
   const loc = proxyRes.headers["location"];
   if (loc) {
     proxyRes.headers["location"] = loc
-      .replace(/https?:\/\/login\.microsoftonline\.com/g, `${proto}://${host}`)
-      .replace(/https?:\/\/login\.live\.com/g, `${proto}://${host}`);
+      .replace(/https?:\/\/login\.microsoftonline\.com/gi, `${proto}://${host}`)
+      .replace(/https?:\/\/login\.live\.com/gi, `${proto}://${host}`)
+      .replace(/https?:\/\/account\.microsoft\.com/gi, `${proto}://${host}`)
+      .replace(/^\/(?!\/)/, `${proto}://${host}/`);
   }
 
   const sc = proxyRes.headers["set-cookie"];
@@ -83,35 +83,36 @@ function rewriteResponseHeaders(proxyRes, req, res) {
   delete proxyRes.headers["content-security-policy"];
   delete proxyRes.headers["content-security-policy-report-only"];
   delete proxyRes.headers["strict-transport-security"];
+  delete proxyRes.headers["x-frame-options"];
 }
 
 const proxy = createProxyMiddleware({
   target: `${config.upstreamProtocol}://${config.upstreamHost}`,
   changeOrigin: true,
   secure: true,
-  selfHandleResponse: false,
   cookieDomainRewrite: "",
   cookiePathRewrite: "/",
-  onProxyReq: (proxyReq, req) => {
-    proxyReq.setHeader("host", config.upstreamHost);
-    proxyReq.setHeader("accept-encoding", "identity");
-    logLine({
-      ts: new Date().toISOString(),
-      event: "request",
-      method: req.method,
-      url: req.url,
-      ip: (req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim(),
-      ua: req.headers["user-agent"] || ""
-    });
-  },
-  onProxyRes: rewriteResponseHeaders,
-  onError: (err, req, res) => {
-    logLine({ ts: new Date().toISOString(), event: "error", msg: err.message, url: req.url });
-    if (!res.headersSent) res.status(502).send("Upstream error");
+  on: {
+    proxyReq: (proxyReq, req) => {
+      proxyReq.setHeader("host", config.upstreamHost);
+      proxyReq.setHeader("accept-encoding", "identity");
+      logLine({
+        ts: new Date().toISOString(),
+        event: "request",
+        method: req.method,
+        url: req.url,
+        ip: (req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim(),
+        ua: req.headers["user-agent"] || ""
+      });
+    },
+    proxyRes: rewriteResponseHeaders,
+    error: (err, req, res) => {
+      logLine({ ts: new Date().toISOString(), event: "error", msg: err.message, url: req.url });
+      if (!res.headersSent) res.status(502).send("Upstream error");
+    }
   }
 });
 
-// Body rewriting: strip SRI + absolute MS hosts so assets load through us
 const originalSend = express.response.send;
 express.response.send = function patchedSend(body) {
   if (typeof body === "string" && this.get("content-type")?.includes("text/html")) {
@@ -120,9 +121,9 @@ express.response.send = function patchedSend(body) {
     }
     if (config.rewriteHosts) {
       body = body
-        .replace(/https?:\/\/login\.microsoftonline\.com/g, "")
-        .replace(/https?:\/\/login\.live\.com/g, "")
-        .replace(/https?:\/\/aadcdn\.msftauth\.net/g, "/cdn");
+        .replace(/https?:\/\/login\.microsoftonline\.com/gi, "")
+        .replace(/https?:\/\/login\.live\.com/gi, "")
+        .replace(/https?:\/\/aadcdn\.msftauth\.net/gi, "/cdn");
     }
   }
   return originalSend.call(this, body);
