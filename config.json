@@ -1,0 +1,9 @@
+{
+  "listenPort": 8300,
+  "upstreamHost": "login.microsoftonline.com",
+  "upstreamProtocol": "https",
+  "cookieJarFile": "captures/jar.json",
+  "logFile": "captures/proxy.jsonl",
+  "rewriteHosts": true,
+  "stripIntegrity": true
+}
