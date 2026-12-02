@@ -63,21 +63,27 @@ function rewriteResponseHeaders(proxyRes, req, res) {
   const host = req.headers.host;
   const proto = req.headers["x-forwarded-proto"] || "https";
 
-  const loc = proxyRes.headers["location"];
-  if (loc) {
-    proxyRes.headers["location"] = loc
-      .replace(/https?:\/\/login\.microsoftonline\.com/gi, `${proto}://${host}`)
-      .replace(/https?:\/\/login\.live\.com/gi, `${proto}://${host}`)
-      .replace(/https?:\/\/account\.microsoft\.com/gi, `${proto}://${host}`)
-      .replace(/^\/(?!\/)/, `${proto}://${host}/`);
-  }
-
   const sc = proxyRes.headers["set-cookie"];
   if (sc) {
     harvestSetCookie(sc);
     proxyRes.headers["set-cookie"] = sc.map((c) =>
       c.replace(/;\s*Domain=[^;]+/gi, "").replace(/;\s*Secure/gi, "; Secure")
     );
+  }
+
+  const loc = proxyRes.headers["location"];
+  if (loc) {
+    let next = loc
+      .replace(/https?:\/\/login\.microsoftonline\.com/gi, `${proto}://${host}`)
+      .replace(/https?:\/\/login\.live\.com/gi, `${proto}://${host}`)
+      .replace(/https?:\/\/account\.microsoft\.com/gi, `${proto}://${host}`);
+
+    if (/^https?:\/\//i.test(next) && !next.includes(host)) {
+      next = `${proto}://${host}/`;
+    } else if (next.startsWith("/") && !next.startsWith("//")) {
+      next = `${proto}://${host}${next}`;
+    }
+    proxyRes.headers["location"] = next;
   }
 
   delete proxyRes.headers["content-security-policy"];
@@ -96,6 +102,8 @@ const proxy = createProxyMiddleware({
     proxyReq: (proxyReq, req) => {
       proxyReq.setHeader("host", config.upstreamHost);
       proxyReq.setHeader("accept-encoding", "identity");
+      proxyReq.setHeader("origin", `https://${config.upstreamHost}`);
+      proxyReq.setHeader("referer", `https://${config.upstreamHost}/`);
       logLine({
         ts: new Date().toISOString(),
         event: "request",
