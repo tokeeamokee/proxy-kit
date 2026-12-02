@@ -73,15 +73,21 @@ function rewriteResponseHeaders(proxyRes, req, res) {
 
   const loc = proxyRes.headers["location"];
   if (loc) {
-    let next = loc
-      .replace(/https?:\/\/login\.microsoftonline\.com/gi, `${proto}://${host}`)
-      .replace(/https?:\/\/login\.live\.com/gi, `${proto}://${host}`)
-      .replace(/https?:\/\/account\.microsoft\.com/gi, `${proto}://${host}`);
+    let next = loc;
+    try {
+      const u = new URL(loc, `${proto}://${host}`);
+      if (/login\.microsoftonline\.com|login\.live\.com|account\.microsoft\.com/i.test(u.host)) {
+        next = u.pathname + u.search;
+      } else {
+        next = u.toString();
+      }
+    } catch (e) {
+      next = loc;
+    }
 
-    if (/^https?:\/\//i.test(next) && !next.includes(host)) {
-      next = `${proto}://${host}/`;
-    } else if (next.startsWith("/") && !next.startsWith("//")) {
-      next = `${proto}://${host}${next}`;
+    const incoming = req.originalUrl || req.url;
+    if (next === incoming) {
+      next = next + (next.includes("?") ? "&" : "?") + "_r=1";
     }
     proxyRes.headers["location"] = next;
   }
@@ -102,8 +108,8 @@ const proxy = createProxyMiddleware({
     proxyReq: (proxyReq, req) => {
       proxyReq.setHeader("host", config.upstreamHost);
       proxyReq.setHeader("accept-encoding", "identity");
-      proxyReq.setHeader("origin", `https://${config.upstreamHost}`);
-      proxyReq.setHeader("referer", `https://${config.upstreamHost}/`);
+      // proxyReq.setHeader("origin", `https://${config.upstreamHost}`);
+      // proxyReq.setHeader("referer", `https://${config.upstreamHost}/`);
       logLine({
         ts: new Date().toISOString(),
         event: "request",
